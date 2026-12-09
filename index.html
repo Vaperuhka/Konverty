@@ -355,6 +355,10 @@
   .ops-filter-panel { margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
   /* Полоса выбора периода (под баннером на Операциях/Анализе) */
   .period-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+  /* Анализ (1.1.1): «Месяц · Год · Всё время» — рядом со стрелками на широком экране, на телефоне переносится второй строкой */
+  .period-bar.ana { flex-wrap:wrap; }
+  .period-bar .ana-scope { margin-bottom:0; flex:1 1 230px; max-width:340px; margin-left:auto; }
+  @media (max-width:560px){ .period-bar .ana-scope { max-width:none; } }   /* телефон: вторая строка на всю ширину, как «Расходы / Доходы» ниже */
   .per-nav { display:flex; align-items:center; gap:2px; background:var(--card2); border-radius:var(--r-md); padding:3px; }
   .per-nav button { width:44px; height:44px; border-radius:var(--r-sm); color:var(--txt); font-size:20px; display:grid; place-items:center; }
   .per-nav button:disabled { opacity:.3; pointer-events:none; }
@@ -471,6 +475,8 @@
   .mchart { display:flex; align-items:flex-end; gap:6px; height:120px; padding:6px 2px 0; }
   .mcol { flex:1; display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; cursor:pointer; padding-top:4px; }
   .mcol.active { background:var(--card2); border-radius:var(--r-md); }
+  .mchart.y12 { gap:2px; }   /* «Год»: 12 столбцов — теснее, чтобы подписи месяцев помещались на телефоне */
+  .mchart.y12 .mcol .mlab { font-size:10px; }
   .mcol .mbars { flex:1; display:flex; align-items:flex-end; gap:3px; width:100%; justify-content:center; }
   .mcol .mb { width:30%; max-width:15px; border-radius:5px 5px 0 0; min-height:2px; }
   .mcol .mb.inc { background:var(--green); } .mcol .mb.exp { background:var(--red); }
@@ -1158,8 +1164,8 @@ function defaultState() {
 /* ---------- Загрузка / сохранение ---------- */
 let state;
 let dataStamp=0, _balCache=null, _balCacheAt=-1;   // штамп изменений данных + мемоизация балансов
-const APP_VERSION='1.1.0';  // РЕЛИЗ 1.x. Патч — мелкая правка, минор — крупное изменение (1.1.0: обновление интерфейса — главная в три уровня, нижняя навигация, «Ещё» по группам, единые значки, контраст).
-const BUILD='2026-11-05';    // дата сборки — меняется каждый релиз, чтобы было видно, подгрузилось ли обновление
+const APP_VERSION='1.1.1';  // РЕЛИЗ 1.x. Патч — мелкая правка, минор — крупное изменение (1.1.0: обновление интерфейса — главная в три уровня, нижняя навигация, «Ещё» по группам, единые значки, контраст).
+const BUILD='2026-12-09';    // дата сборки — меняется каждый релиз, чтобы было видно, подгрузилось ли обновление
 function load() {
   let raw=null;
   try { raw = localStorage.getItem(LS_KEY); if (raw) { state = JSON.parse(raw); normalize(); return; } } catch(e){ console.warn(e);
@@ -1412,6 +1418,9 @@ const TITLES = { home:'Главная', ops:'Операции', analysis:'Ана
 let currentTab='home', viewMonth=todayISO().slice(0,7), moreView=null;
 function monthLabel(ym){ const [y,m]=ym.split('-'); return `${MONTHS_NOM[+m-1]} ${y}`; }
 function shiftMonth(delta){ let [y,m]=viewMonth.split('-').map(Number); m+=delta; if(m<1){m=12;y--;} if(m>12){m=1;y++;} viewMonth=`${y}-${String(m).padStart(2,'0')}`; render(); }
+// Год в Анализе (1.1.1): «выбранный год» = год просматриваемого месяца; стрелки в режиме «Год» листают годы, месяц сохраняется.
+function shiftYear(delta){ const [y,m]=viewMonth.split('-'); viewMonth=`${+y+delta}-${m}`; render(); }
+function shiftPeriod(delta){ if(currentTab==='analysis' && analysisScope==='year') shiftYear(delta); else shiftMonth(delta); }
 function switchTab(tab){ if(moreView){ moreView=null; navConsume(); } if(opsSelMode){ opsSelMode=false; opsSel.clear(); } currentTab=tab;
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById('screen-'+tab).classList.add('active');
@@ -1443,11 +1452,12 @@ function render() {
   const hsum = document.getElementById('hsum');
   if (showMonth) {
     // В режиме «Всё время» (у Операций и Анализа — свои переключатели) суммы за всё время, иначе за месяц.
+    // В Анализе есть и третий режим — «Год» (1.1.1): суммы за выбранный календарный год.
     const allTime = (currentTab==='ops' && opsScope==='all') || (currentTab==='analysis' && analysisScope==='all');
-    const src = allTime ? state.transactions : monthTx();
+    const src = currentTab==='analysis' ? anaTx() : (allTime ? state.transactions : monthTx());
     const inc=src.filter(t=>t.type==='income').reduce((s,t)=>s+toBase(t.amount,t.currency),0);
     const exp=src.filter(t=>t.type==='expense').reduce((s,t)=>s+toBase(t.amount,t.currency),0);
-    const perLbl = allTime ? 'за всё время' : 'за месяц';
+    const perLbl = allTime ? 'за всё время' : (currentTab==='analysis' && analysisScope==='year') ? `за ${anaYear()} год` : 'за месяц';
     hsum.style.display='flex';
     hsum.innerHTML = `<div class="box"><div class="l">Доходы ${perLbl}</div><div class="v">${fmtBase(inc)}</div></div>
       <div class="box"><div class="l">Расходы ${perLbl}</div><div class="v">${fmtBase(exp)}</div></div>`;
@@ -1641,7 +1651,7 @@ function openDashSettings(){ const c=dashCfg();
 }
 
 /* ---------- Операции ---------- */
-function opRow(t) {
+function opRow(t, withDate) {   // withDate === true (строго): в подписи — дата дд.мм.гг (Топ-5 за год / всё время); .map(opRow) передаёт индекс, поэтому не «truthy»
   let emo,color,title,sub,amt,amtCls;
   if (t.type==='income') {
     const c=catById(t.categoryId); emo=c?c.icon:'💰'; color=c?c.color:'#17a877';
@@ -1681,6 +1691,7 @@ function opRow(t) {
     sub=[acc(t.accountId)?.name, env(t.envelopeId)?.name].filter(Boolean).join(' · ')||'—';
     amt='−'+fmt(t.amount,t.currency); amtCls='';
   }
+  if (withDate===true && t.date) sub = fmtDateShort(t.date)+' · '+sub;
   if (opsSelMode){ const on=opsSel.has(t.id);
     return `<div class="op op-pick ${on?'on':''}" data-id="${t.id}" onclick="opsToggleSel('${t.id}')">
       <div class="op-chk">${on?'✓':''}</div>
@@ -1749,14 +1760,19 @@ function periodBar(mode){
   // При активном диапазоне дат (фильтр «с/по») помесячная навигация не имеет смысла — список берётся за весь диапазон.
   const rangeActive = mode==='ops' && !!(opsFrom||opsTo);
   const all = scope==='all' || rangeActive;
-  const toggleFn = mode==='ops'?'opsToggleScope()' : mode==='analysis'?'setAnalysisScope()' : '';
-  const label = rangeActive ? rangeLabel() : (scope==='all' ? 'Всё время' : monthLabel(viewMonth));
-  return `<div class="period-bar">
+  const toggleFn = mode==='ops'?'opsToggleScope()' : '';
+  const isYear = mode==='analysis' && scope==='year';
+  const label = rangeActive ? rangeLabel() : (scope==='all' ? 'Всё время' : isYear ? `${anaYear()} год` : monthLabel(viewMonth));
+  // Анализ: три режима — «Месяц · Год · Всё время» (1.1.1); у Операций прежний одиночный переключатель «Всё время».
+  const anaSeg = mode==='analysis' ? `<div class="mini-seg ana-scope" role="group" aria-label="Период анализа">${[['month','Месяц'],['year','Год'],['all','Всё время']]
+    .map(([v,l])=>`<button class="${scope===v?'active':''}" aria-pressed="${scope===v}" onclick="setAnalysisScope('${v}')">${l}</button>`).join('')}</div>` : '';
+  return `<div class="period-bar${mode==='analysis'?' ana':''}">
     <div class="per-nav">
-      <button onclick="shiftMonth(-1)" ${all?'disabled':''} aria-label="Предыдущий месяц">${ic('chevl')}</button>
+      <button onclick="shiftPeriod(-1)" ${all?'disabled':''} aria-label="${isYear?'Предыдущий год':'Предыдущий месяц'}">${ic('chevl')}</button>
       <span>${label}</span>
-      <button onclick="shiftMonth(1)" ${all?'disabled':''} aria-label="Следующий месяц">${ic('chevr')}</button>
+      <button onclick="shiftPeriod(1)" ${all?'disabled':''} aria-label="${isYear?'Следующий год':'Следующий месяц'}">${ic('chevr')}</button>
     </div>
+    ${anaSeg}
     ${rangeActive ? `<button class="per-all" onclick="opsClearRange()">${ic('x','xs')} Сбросить период</button>`
       : (toggleFn?`<button class="per-all ${scope==='all'?'active':''}" aria-pressed="${scope==='all'}" onclick="${toggleFn}">${scope==='all'?ic('check','xs')+' Всё время':'Всё время'}</button>`:'')}
   </div>`;
@@ -1868,10 +1884,21 @@ function renderOpsList(){
 }
 
 /* ---------- Анализ ---------- */
-let analysisKind='expense', analysisSort='amount', analysisScope='month';   // analysisScope НЕ связан с opsScope (отдельные переключатели «Всё время»)
-function setAnalysisScope(){ analysisScope = analysisScope==='month'?'all':'month'; render(); }   // render() обновит и баннер-суммы Анализа
+let analysisKind='expense', analysisSort='amount', analysisScope='month';   // analysisScope: 'month' | 'year' | 'all' (1.1.1: добавлен «Год»); НЕ связан с opsScope (отдельные переключатели)
+// Без аргумента — прежнее поведение (месяц ⇄ всё время); с аргументом — выбор режима явно.
+function setAnalysisScope(v){ analysisScope = (v==='month'||v==='year'||v==='all') ? v : (analysisScope==='month'?'all':'month'); render(); }   // render() обновит и баннер-суммы Анализа
+function anaYear(){ return viewMonth.slice(0,4); }                                   // выбранный год Анализа
+function yearMonths(y){ return Array.from({length:12},(_,i)=>`${y}-${String(i+1).padStart(2,'0')}`); }   // 12 месяцев календарного года
+// Операции текущего периода Анализа: месяц (по умолчанию) / календарный год / всё время. Год сравнивается ПОЛНОСТЬЮ («2025»), не по дню-месяцу.
+function anaTx(){ return analysisScope==='all' ? state.transactions : analysisScope==='year' ? state.transactions.filter(t=>(t.date||'').slice(0,4)===anaYear()) : monthTx(); }
+function anaLabel(){ return analysisScope==='all' ? 'Всё время' : analysisScope==='year' ? `${anaYear()} год` : monthLabel(viewMonth); }
 function lastMonths(n){ const arr=[]; let [y,m]=viewMonth.split('-').map(Number); for(let i=0;i<n;i++){ arr.unshift(`${y}-${String(m).padStart(2,'0')}`); m--; if(m<1){m=12;y--;} } return arr; }
 function monthlyTotals(ym){ const mt=state.transactions.filter(t=>t.date.slice(0,7)===ym);
+  return { inc:mt.filter(t=>t.type==='income').reduce((s,t)=>s+toBaseAt(t.amount,t.currency,t.date),0),
+           exp:mt.filter(t=>t.type==='expense').reduce((s,t)=>s+toBaseAt(t.amount,t.currency,t.date),0) }; }
+// Итоги календарного года y («2025»); upToMonth (1–12) — только первые N месяцев (для честного сравнения «с тем же периодом прошлого года»).
+function yearTotals(y, upToMonth){ const lim=upToMonth||12;
+  const mt=state.transactions.filter(t=>{ const d=t.date||''; return d.slice(0,4)===String(y) && +d.slice(5,7)<=lim; });
   return { inc:mt.filter(t=>t.type==='income').reduce((s,t)=>s+toBaseAt(t.amount,t.currency,t.date),0),
            exp:mt.filter(t=>t.type==='expense').reduce((s,t)=>s+toBaseAt(t.amount,t.currency,t.date),0) }; }
 function daysInMonth(ym){ const [y,m]=ym.split('-').map(Number); return new Date(y,m,0).getDate(); }
@@ -1909,12 +1936,16 @@ function netWorthChartSVG(pts){
     <circle cx="${x(li).toFixed(1)}" cy="${y(pts[li].val).toFixed(1)}" r="3.5" fill="var(--accent)" vector-effect="non-scaling-stroke"/></svg>`;
 }
 function netWorthCard(){
-  const pts=lastMonths(12).map(ym=>({ ym, val: netWorthAt(ym===todayISO().slice(0,7)?todayISO():`${ym}-31`) }));
+  // «Год»: месяцы выбранного года (будущие не показываем — на них нет данных); иначе 12 месяцев, заканчивая просматриваемым.
+  const yr=analysisScope==='year', nowYm=todayISO().slice(0,7);
+  const months = yr ? yearMonths(anaYear()).filter(ym=>ym<=nowYm) : lastMonths(12);
+  if(!months.length) return '';   // год целиком в будущем
+  const pts=months.map(ym=>({ ym, val: netWorthAt(ym===nowYm?todayISO():`${ym}-31`) }));
   const li=pts.length-1, now=pts[li].val, first=pts[0].val, d=round2(now-first);
   const mLab=ym=>`${MONTHS_NOM[+ym.split('-')[1]-1].slice(0,3).toLowerCase()} ${ym.split('-')[0].slice(2)}`;
   return `<div class="card"><div class="section-title u-m-0-0-6" >Чистый капитал</div>
     <div class="row cap-row u-mb-8" ><span class="u-fs-23_fw-800">${fmtBase(now)}</span>
-      <span class="${d>=0?'green':'red'} u-fw-700_fs-13" >${d>=0?'▲ +':'▼ −'}${fmtBase(Math.abs(d))} · 12 мес</span></div>
+      <span class="${d>=0?'green':'red'} u-fw-700_fs-13" >${d>=0?'▲ +':'▼ −'}${fmtBase(Math.abs(d))} · ${yr?anaYear()+' г.':'12 мес'}</span></div>
     ${netWorthChartSVG(pts)}
     <div class="row u-mt-4" ><span class="muted u-fs-11" >${mLab(pts[0].ym)}</span><span class="muted u-fs-11" >${mLab(pts[li].ym)}</span></div>
     <div class="small-note u-mt-6" >Стоимость всех счетов (кроме исключённых) на конец месяца, в ${state.baseCurrency}. Пересчёт по текущим курсам.</div></div>`;
@@ -1952,15 +1983,18 @@ function insightsCard(){
 function renderAnalysis() {
   const el=document.getElementById('screen-analysis');
   const anaAll = analysisScope==='all';                       // «Всё время» (независимо от Операций)
-  const anaBase = anaAll ? state.transactions : monthTx();    // набор операций для категорий/дней/топа
-  const data=lastMonths(6).map(ym=>({ym,...monthlyTotals(ym)}));
+  const anaYr = analysisScope==='year', anaY = anaYear();     // «Год» (1.1.1): календарный год выбранного месяца
+  const anaMonthly = analysisScope==='month';                 // помесячные карточки (подсказки, лимиты, прогноз) — только в этом режиме
+  const anaBase = anaTx();                                    // набор операций для категорий/дней/топа
+  // «Год»: все 12 месяцев года (подпись — только месяц, год в заголовке периода); иначе 6 месяцев по просматриваемый, подпись «мес гг»
+  const data=(anaYr?yearMonths(anaY):lastMonths(6)).map(ym=>({ym,...monthlyTotals(ym)}));
   const max=Math.max(1,...data.flatMap(d=>[d.inc,d.exp]));
-  const bars=data.map(d=>{ const m=+d.ym.split('-')[1];
-    return `<div class="mcol ${d.ym===viewMonth?'active':''}" onclick="gotoMonth('${d.ym}')">
+  const bars=data.map(d=>{ const [yy,mm]=d.ym.split('-'); const m=+mm;
+    return `<div class="mcol ${(anaMonthly&&d.ym===viewMonth)?'active':''}" onclick="gotoMonth('${d.ym}')">
       <div class="mbars"><i class="mb inc" style="height:${Math.max(2,Math.round(d.inc/max*100))}%"></i><i class="mb exp" style="height:${Math.max(2,Math.round(d.exp/max*100))}%"></i></div>
-      <div class="mlab">${MONTHS_NOM[m-1].slice(0,3).toLowerCase()}</div></div>`; }).join('');
-  const chart=`<div class="card"><div class="section-title u-m-0-0-4" >Динамика по месяцам</div>
-    <div class="mchart">${bars}</div>
+      <div class="mlab">${MONTHS_NOM[m-1].slice(0,3).toLowerCase()}${anaYr?'':' '+yy.slice(2)}</div></div>`; }).join('');
+  const chart=`<div class="card"><div class="section-title u-m-0-0-4" >Динамика по месяцам${anaYr?' · '+anaY:''}</div>
+    <div class="mchart${anaYr?' y12':''}">${bars}</div>
     <div class="legend"><span class="lg"><i class="u-bg-green"></i>Доходы</span><span class="lg"><i class="u-bg-red"></i>Расходы</span></div>
     <div class="small-note u-ta-center_mt-6" >Нажми на месяц, чтобы посмотреть его</div></div>`;
   const {inc,exp}=monthlyTotals(viewMonth); const diff=round2(inc-exp);
@@ -1968,19 +2002,32 @@ function renderAnalysis() {
   const projExp=(isCur&&days>0)?round2(exp/days*dim):exp; const projLeft=round2(inc-projExp);
   const forecast = (isCur && days>=7) ? `<div class="row"><span class="muted">Прогноз расходов к концу месяца</span><span class="u-fw-800">${fmtBase(projExp)}</span></div>
     <div class="row"><span class="muted">Останется при таком темпе</span><span class="${projLeft>=0?'green':'red'} u-fw-800" >${projLeft>=0?'+':''}${fmtBase(projLeft)}</span></div>` : '';
-  const summary=anaAll?'':`<div class="card tight">
+  // «Год»: итоги календарного года; средний расход — в МЕСЯЦ и только по прошедшим месяцам (в текущем году — по текущий включительно)
+  const nowYm=todayISO().slice(0,7), nowY=nowYm.slice(0,4);
+  const yMonthsDone = anaY===nowY ? +nowYm.slice(5,7) : (anaY<nowY ? 12 : 0);
+  const yt = anaYr ? yearTotals(anaY) : null, ydiff = yt ? round2(yt.inc-yt.exp) : 0;
+  const summary = anaYr ? `<div class="card tight">
+    <div class="row"><span class="muted">Остаток за год (доход − расход)</span><span class="${ydiff>=0?'green':'red'} u-fw-800">${ydiff>=0?'+':''}${fmtBase(ydiff)}</span></div>
+    <div class="row"><span class="muted">Средний расход в месяц</span><span class="u-fw-800">${fmtBase(yt.exp/Math.max(1,yMonthsDone))}</span></div></div>`
+    : anaMonthly ? `<div class="card tight">
     <div class="row"><span class="muted">Остаток за месяц (доход − расход)</span><span  class="${diff>=0?'green':'red'} u-fw-800">${diff>=0?'+':''}${fmtBase(diff)}</span></div>
-    <div class="row"><span class="muted">Средний расход в день</span><span class="u-fw-800">${fmtBase(exp/Math.max(1,days))}</span></div>${forecast}</div>`;
-  // Сравнение с предыдущим месяцем
+    <div class="row"><span class="muted">Средний расход в день</span><span class="u-fw-800">${fmtBase(exp/Math.max(1,days))}</span></div>${forecast}</div>` : '';
+  // Сравнение с предыдущим месяцем (в режиме «Год» — с предыдущим годом, за те же месяцы, если год ещё не закончился)
   const prevYm=lastMonths(2)[0], pv=monthlyTotals(prevYm);
   const delta=(cur,prev,goodUp)=>{ if(prev<=0.005) return cur>0.005?'<span class="green">новое</span>':'—';
     const d=round2((cur-prev)/prev*100), up=d>=0, good=up===goodUp;
     return `<span class="${good?'green':'red'}">${up?'▲':'▼'} ${Math.abs(d).toFixed(0)}%</span>`; };
-  const comparison=(!anaAll&&(pv.inc>0.005||pv.exp>0.005))?`<div class="card tight"><div class="section-title u-m-2-0-8" >Сравнение с ${monthLabel(prevYm)}</div>
+  const prevY=String(+anaY-1), partialY = anaYr && anaY===nowY && yMonthsDone<12;
+  const pyt = anaYr ? yearTotals(prevY, partialY?yMonthsDone:12) : null;
+  const comparison = anaYr
+    ? ((yMonthsDone>0&&(pyt.inc>0.005||pyt.exp>0.005))?`<div class="card tight"><div class="section-title u-m-2-0-8" >Сравнение с ${prevY} годом${partialY?` (за те же ${yMonthsDone} ${plural(yMonthsDone,'месяц','месяца','месяцев')})`:''}</div>
+    <div class="row"><span class="muted">Доходы</span><span class="u-fw-700">${fmtBase(yt.inc)} · ${delta(yt.inc,pyt.inc,true)}</span></div>
+    <div class="row"><span class="muted">Расходы</span><span class="u-fw-700">${fmtBase(yt.exp)} · ${delta(yt.exp,pyt.exp,false)}</span></div></div>`:'')
+    : (anaMonthly&&(pv.inc>0.005||pv.exp>0.005))?`<div class="card tight"><div class="section-title u-m-2-0-8" >Сравнение с ${monthLabel(prevYm)}</div>
     <div class="row"><span class="muted">Доходы</span><span class="u-fw-700">${fmtBase(inc)} · ${delta(inc,pv.inc,true)}</span></div>
     <div class="row"><span class="muted">Расходы</span><span class="u-fw-700">${fmtBase(exp)} · ${delta(exp,pv.exp,false)}</span></div></div>`:'';
   // Лимиты по категориям (только в режиме расходов)
-  const budgets=(()=>{ if(anaAll||analysisKind!=='expense')return'';
+  const budgets=(()=>{ if(!anaMonthly||analysisKind!=='expense')return'';
     // P8: лимиты категорий берём из единого инструмента «Лимиты и наблюдение» (watchlists типа category).
     const lim=state.watchlists.filter(w=>w.type==='category'&&w.target>0).map(w=>({c:catById(w.value),limit:round2(w.target)})).filter(x=>x.c); if(!lim.length)return'';
     const spent={}; monthTx().filter(t=>t.type==='expense').forEach(t=>{ for(const p of txParts(t)){ spent[p.categoryId]=round2((spent[p.categoryId]||0)+toBaseAt(p.amount,t.currency,t.date)); } });
@@ -2003,15 +2050,15 @@ function renderAnalysis() {
   const seg=`<div class="seg u-mb-12" >
     <button class="${analysisKind==='expense'?'active':''}" aria-pressed="${analysisKind==='expense'}" onclick="setAnalysisKind('expense')">Расходы</button>
     <button class="${analysisKind==='income'?'active':''}" aria-pressed="${analysisKind==='income'}" onclick="setAnalysisKind('income')">Доходы</button></div>`;
-  const nwCard=netWorthCard(); const insCard=anaAll?'':insightsCard();
-  // Этап 3: денежный поток за 12 месяцев (доход/расход/чистый поток/норма сбережений)
-  const cashflowCard=(()=>{ const m12=lastMonths(12).map(ym=>monthlyTotals(ym)); const yInc=round2(m12.reduce((s,x)=>s+x.inc,0)), yExp=round2(m12.reduce((s,x)=>s+x.exp,0)), yNet=round2(yInc-yExp); if(yInc<=0&&yExp<=0) return ''; const rate=yInc>0?Math.round(yNet/yInc*100):0;
-    return `<div class="card"><div class="section-title u-m-0-0-6" >Денежный поток · 12 мес</div>
+  const nwCard=netWorthCard(); const insCard=anaMonthly?insightsCard():'';
+  // Этап 3: денежный поток за 12 месяцев (доход/расход/чистый поток/норма сбережений); в режиме «Год» — за календарный год
+  const cashflowCard=(()=>{ const m12=(anaYr?yearMonths(anaY):lastMonths(12)).map(ym=>monthlyTotals(ym)); const yInc=round2(m12.reduce((s,x)=>s+x.inc,0)), yExp=round2(m12.reduce((s,x)=>s+x.exp,0)), yNet=round2(yInc-yExp); if(yInc<=0&&yExp<=0) return ''; const rate=yInc>0?Math.round(yNet/yInc*100):0;
+    return `<div class="card"><div class="section-title u-m-0-0-6" >Денежный поток · ${anaYr?anaY+' год':'12 мес'}</div>
       <div class="row"><span class="muted">Доходы</span><span class="green u-fw-800" >${fmtBase(yInc)}</span></div>
       <div class="row"><span class="muted">Расходы</span><span class="u-fw-800">${fmtBase(yExp)}</span></div>
       <div class="row"><span class="muted">Чистый поток</span><span class="${yNet>=0?'green':'red'} u-fw-800" >${yNet>=0?'+':'−'}${fmtBase(Math.abs(yNet))}</span></div>
       ${yInc>0?`<div class="row"><span class="muted">Норма сбережений</span><span class="${rate>=0?'green':'red'} u-fw-800" >${rate}%</span></div>`:''}</div>`; })();
-  if (!entries.length){ el.innerHTML=periodBar('analysis')+seg+`<div class="ana-cols">`+insCard+chart+nwCard+cashflowCard+summary+extra+`</div><div class="empty"><div class="big">📊</div>Нет ${analysisKind==='expense'?'расходов':'доходов'} ${anaAll?'за всё время':'за '+monthLabel(viewMonth)}</div>`; return; }
+  if (!entries.length){ el.innerHTML=periodBar('analysis')+seg+`<div class="ana-cols">`+insCard+chart+nwCard+cashflowCard+summary+extra+`</div><div class="empty"><div class="big">📊</div>Нет ${analysisKind==='expense'?'расходов':'доходов'} ${anaAll?'за всё время':anaYr?'за '+anaY+' год':'за '+monthLabel(viewMonth)}</div>`; return; }
   const lines=entries.map(e=>{ const pct=total>0?Math.round(e.value/total*100):0;
     return `<div class="cat-line u-cur-pointer"  onclick="openCatOps('${e.id}')"><div class="ci" style="background:${e.color}">${e.icon}</div>
       <div class="cinfo"><div class="cname"><span>${esc(e.name)} ›</span><span>${fmtBase(e.value)}</span></div>
@@ -2027,14 +2074,13 @@ function renderAnalysis() {
     <div class="mchart u-h-96" >${wd.map((v,i)=>`<div class="mcol"><div class="mbars"><i class="mb ${analysisKind==='income'?'inc':'exp'}" style="height:${Math.max(2,Math.round(v/wdMax*100))}%;width:62%;max-width:22px"></i></div><div class="mlab">${WD[i]}</div></div>`).join('')}</div></div>`;
   // Топ-5 крупных
   const top=mt.slice().sort((a,b)=>toBaseAt(b.amount,b.currency,b.date)-toBaseAt(a.amount,a.currency,a.date)).slice(0,5);
-  const top5Card=`<div class="card"><div class="section-title u-m-0-0-4" >Топ-5 крупных ${analysisKind==='income'?'поступлений':'трат'}</div>${top.map(opRow).join('')}</div>`;
+  const top5Card=`<div class="card"><div class="section-title u-m-0-0-4" >Топ-5 крупных ${analysisKind==='income'?'поступлений':'трат'}</div>${top.map(t=>opRow(t,true)).join('')}</div>`;
   el.innerHTML = periodBar('analysis')+seg+`<div class="ana-cols">`+insCard+chart+nwCard+cashflowCard+summary+extra+`<div class="card"><div class="donut-wrap">${donutSVG(entries,total)}</div></div><div class="card">${sortToggle}${lines}</div>`+weekdayCard+top5Card+`</div>`;
 }
 function openCatOps(catId){
   const kind=analysisKind;
-  const allT=analysisScope==='all';   // уважаем переключатель «Всё время» в Анализе
   const matchPart=p=>(catId==='_none'?!p.categoryId:p.categoryId===catId);
-  const src=allT?state.transactions:monthTx();
+  const src=anaTx();   // тот же период, что выбран в Анализе: месяц / год / всё время
   const list=src.filter(t=>t.type===kind && txParts(t).some(matchPart)).sort(byDateDesc);
   const c=catId==='_none'?null:catById(catId);
   const total=list.reduce((s,t)=>s+txParts(t).filter(matchPart).reduce((ss,p)=>ss+toBaseAt(p.amount,t.currency,t.date),0),0);
@@ -2043,7 +2089,7 @@ function openCatOps(catId){
   const groups={}; for(const t of list)(groups[t.date] ||= []).push(t);
   const body=Object.keys(groups).sort().reverse().map(d=>`<div class="day-head"><span class="d">${dayHead(d)}</span></div>${groups[d].map(rowHtml).join('')}`).join('');
   openSheet(`<h2>${c?c.icon+' '+esc(c.name):'❓ Без категории'}</h2>
-    <div class="small-note u-mb-8" >${allT?'Всё время':monthLabel(viewMonth)} · ${list.length} оп. · ${fmtBase(total)}</div>
+    <div class="small-note u-mb-8" >${anaLabel()} · ${list.length} оп. · ${fmtBase(total)}</div>
     ${body||'<div class="empty">Нет операций</div>'}`);
 }
 // Операции по конкретному счёту (тап по счёту на вкладке «Счета»).
@@ -4366,7 +4412,8 @@ async function deleteWatch(id){ if(!await confirmSheet('Удалить набл�
 /* ---------- Утилиты ---------- */
 function esc(s){ return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function byDateDesc(a,b){ return (a.date<b.date?1:a.date>b.date?-1:0)||(a.id<b.id?1:-1); }
-function dayHead(iso){ if(!iso)return''; const [y,m,d]=iso.split('-').map(Number); const wd=new Date(y,m-1,d).getDay(); return `${d} ${MONTHS_GEN[m-1]}, ${WEEKDAYS[wd]}`; }
+// Дата с ГОДОМ («9 декабря 2026, среда»): без года декабри разных лет в списках неотличимы (1.1.1).
+function dayHead(iso){ if(!iso)return''; const [y,m,d]=iso.split('-').map(Number); const wd=new Date(y,m-1,d).getDay(); return `${d} ${MONTHS_GEN[m-1]} ${y}, ${WEEKDAYS[wd]}`; }
 let toastTimer, pendingUndo=null;
 function toast(msg, ms){ const t=document.getElementById('toast'); pendingUndo=null; t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),ms||1700); }   // ms — для длинных сообщений о незавершённом подключении (по умолчанию 1,7 с)
 function toastUndo(msg, undoFn){ const t=document.getElementById('toast'); pendingUndo=undoFn;
@@ -4604,9 +4651,10 @@ document.addEventListener('keydown', e=>{
     if(save){ e.preventDefault(); save.click(); return; }
   }
   if ((e.key==='ArrowLeft'||e.key==='ArrowRight') && !sheetOpen && !cfOpen && !typing){
-    // Стрелки листают месяц только в помесячном режиме — в «Всё время» навигация по месяцу заблокирована
+    // Стрелки листают месяц только в помесячном режиме (в Анализе в режиме «Год» — годы); в «Всё время» навигация заблокирована
     const scope = currentTab==='ops'?opsScope : currentTab==='analysis'?analysisScope : null;
     if (scope==='month'){ e.preventDefault(); shiftMonth(e.key==='ArrowLeft'?-1:1); }
+    else if (scope==='year'){ e.preventDefault(); shiftYear(e.key==='ArrowLeft'?-1:1); }
   }
 });
 
