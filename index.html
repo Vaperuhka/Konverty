@@ -355,7 +355,7 @@
   .ops-filter-panel { margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
   /* Полоса выбора периода (под баннером на Операциях/Анализе) */
   .period-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
-  /* Анализ (1.1.1): «Месяц · Год · Всё время» — рядом со стрелками на широком экране, на телефоне переносится второй строкой */
+  /* Анализ и Операции: «Месяц · Год · Всё время» — рядом со стрелками на широком экране, на телефоне переносится второй строкой */
   .period-bar.ana { flex-wrap:wrap; }
   .period-bar .ana-scope { margin-bottom:0; flex:1 1 230px; max-width:340px; margin-left:auto; }
   @media (max-width:560px){ .period-bar .ana-scope { max-width:none; } }   /* телефон: вторая строка на всю ширину, как «Расходы / Доходы» ниже */
@@ -1164,8 +1164,8 @@ function defaultState() {
 /* ---------- Загрузка / сохранение ---------- */
 let state;
 let dataStamp=0, _balCache=null, _balCacheAt=-1;   // штамп изменений данных + мемоизация балансов
-const APP_VERSION='1.1.1';  // РЕЛИЗ 1.x. Патч — мелкая правка, минор — крупное изменение (1.1.0: обновление интерфейса — главная в три уровня, нижняя навигация, «Ещё» по группам, единые значки, контраст).
-const BUILD='2026-12-09';    // дата сборки — меняется каждый релиз, чтобы было видно, подгрузилось ли обновление
+const APP_VERSION='1.1.2';  // РЕЛИЗ 1.x. Патч — мелкая правка, минор — крупное изменение (1.1.0: обновление интерфейса — главная в три уровня, нижняя навигация, «Ещё» по группам, единые значки, контраст).
+const BUILD='2026-12-10';    // дата сборки — меняется каждый релиз, чтобы было видно, подгрузилось ли обновление
 function load() {
   let raw=null;
   try { raw = localStorage.getItem(LS_KEY); if (raw) { state = JSON.parse(raw); normalize(); return; } } catch(e){ console.warn(e);
@@ -1418,9 +1418,9 @@ const TITLES = { home:'Главная', ops:'Операции', analysis:'Ана
 let currentTab='home', viewMonth=todayISO().slice(0,7), moreView=null;
 function monthLabel(ym){ const [y,m]=ym.split('-'); return `${MONTHS_NOM[+m-1]} ${y}`; }
 function shiftMonth(delta){ let [y,m]=viewMonth.split('-').map(Number); m+=delta; if(m<1){m=12;y--;} if(m>12){m=1;y++;} viewMonth=`${y}-${String(m).padStart(2,'0')}`; render(); }
-// Год в Анализе (1.1.1): «выбранный год» = год просматриваемого месяца; стрелки в режиме «Год» листают годы, месяц сохраняется.
+// Режим «Год» (Анализ и Операции): «выбранный год» = год просматриваемого месяца; стрелки листают годы, месяц сохраняется.
 function shiftYear(delta){ const [y,m]=viewMonth.split('-'); viewMonth=`${+y+delta}-${m}`; render(); }
-function shiftPeriod(delta){ if(currentTab==='analysis' && analysisScope==='year') shiftYear(delta); else shiftMonth(delta); }
+function shiftPeriod(delta){ const scope = currentTab==='analysis'?analysisScope : currentTab==='ops'?opsScope : 'month'; if(scope==='year') shiftYear(delta); else shiftMonth(delta); }
 function switchTab(tab){ if(moreView){ moreView=null; navConsume(); } if(opsSelMode){ opsSelMode=false; opsSel.clear(); } currentTab=tab;
   document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
   document.getElementById('screen-'+tab).classList.add('active');
@@ -1451,13 +1451,12 @@ function render() {
   // Выбор месяца переехал из баннера вниз (в контент экранов) — в шапке стрелок больше нет.
   const hsum = document.getElementById('hsum');
   if (showMonth) {
-    // В режиме «Всё время» (у Операций и Анализа — свои переключатели) суммы за всё время, иначе за месяц.
-    // В Анализе есть и третий режим — «Год» (1.1.1): суммы за выбранный календарный год.
-    const allTime = (currentTab==='ops' && opsScope==='all') || (currentTab==='analysis' && analysisScope==='all');
-    const src = currentTab==='analysis' ? anaTx() : (allTime ? state.transactions : monthTx());
+    // Суммы — за тот же период, что выбран на вкладке (у Операций и Анализа свои переключатели): месяц / год / всё время.
+    const scope = currentTab==='analysis' ? analysisScope : opsScope;
+    const src = currentTab==='analysis' ? anaTx() : opsPeriodTx();
     const inc=src.filter(t=>t.type==='income').reduce((s,t)=>s+toBase(t.amount,t.currency),0);
     const exp=src.filter(t=>t.type==='expense').reduce((s,t)=>s+toBase(t.amount,t.currency),0);
-    const perLbl = allTime ? 'за всё время' : (currentTab==='analysis' && analysisScope==='year') ? `за ${anaYear()} год` : 'за месяц';
+    const perLbl = scope==='all' ? 'за всё время' : scope==='year' ? `за ${anaYear()} год` : 'за месяц';
     hsum.style.display='flex';
     hsum.innerHTML = `<div class="box"><div class="l">Доходы ${perLbl}</div><div class="v">${fmtBase(inc)}</div></div>
       <div class="box"><div class="l">Расходы ${perLbl}</div><div class="v">${fmtBase(exp)}</div></div>`;
@@ -1714,7 +1713,9 @@ function loadOpsFilter(){ try{ const r=JSON.parse(localStorage.getItem(OPSF_KEY)
 function opsSetType(v){ opsType=v;
   if(opsCat){ if(v==='transfer') opsCat=''; else { const c=catById(opsCat); if(c && v!=='all' && c.kind!==v) opsCat=''; } }   // у переводов нет категории — сбрасываем, чтобы список не пустел молча
   saveOpsFilter(); renderOps(); }
-function opsToggleScope(){ opsScope = opsScope==='month'?'all':'month'; render(); }   // render() обновит и баннер-суммы, и список
+function setOpsScope(v){ if(v==='month'||v==='year'||v==='all') opsScope=v; render(); }   // 'month' | 'year' | 'all'; render() обновит и баннер-суммы, и список
+// Операции периода вкладки «Операции» — ОДИН источник для списка, «Выбрать все» и сумм в шапке (год — календарный год просматриваемого месяца).
+function opsPeriodTx(){ return opsScope==='all' ? state.transactions : opsScope==='year' ? state.transactions.filter(t=>(t.date||'').slice(0,4)===anaYear()) : monthTx(); }
 function opsSetAcc(id){ opsAcc = opsAcc===id?'':id; saveOpsFilter(); renderOps(); }
 function opsSetCat(id){ opsCat = opsCat===id?'':id; saveOpsFilter(); renderOps(); }
 function opsSetRange(field,val){ const v=(val||'').trim(); if(field==='from')opsFrom=v; else if(field==='to')opsTo=v; else if(field==='min')opsMin=v; else if(field==='max')opsMax=v; saveOpsFilter(); renderOps(); }
@@ -1726,7 +1727,7 @@ function opsToggleSelMode(){ opsSelMode=!opsSelMode; opsSel.clear(); renderOpsLi
   const b=document.getElementById('opsSelBtn'); if(b){ b.classList.toggle('on',opsSelMode); b.setAttribute('aria-pressed', opsSelMode?'true':'false'); } }
 function opsToggleSel(id){ if(opsSel.has(id)) opsSel.delete(id); else opsSel.add(id); renderOpsList(); }
 function opsSelClear(){ opsSel.clear(); renderOpsList(); }
-function opsVisibleList(){ const rangeActive=!!(opsFrom||opsTo); const base=(opsScope==='all'||rangeActive)?state.transactions.slice():monthTx().slice(); return base.filter(t=>!t.hidden).filter(opFilterMatch); }
+function opsVisibleList(){ const base=(opsFrom||opsTo)?state.transactions:opsPeriodTx(); return base.filter(t=>!t.hidden).filter(opFilterMatch); }   // диапазон дат «с/по» сильнее переключателя периода
 function opsSelAll(){ const ids=opsVisibleList().map(t=>t.id); const allOn=ids.length&&ids.every(id=>opsSel.has(id)); if(allOn) opsSel.clear(); else ids.forEach(id=>opsSel.add(id)); renderOpsList(); }
 async function opsBulkDelete(){ if(!opsSel.size) return; const ids=[...opsSel];
   const ok=await confirmSheet(`Удалить выбранные операции (${ids.length})?`,{okText:'Удалить',danger:true}); if(!ok) return;
@@ -1752,7 +1753,7 @@ function opsApplyCategory(catId){ const c=catById(catId); if(!c) return; let n=0
     else if(c.kind==='expense' && t.type==='expense'){ t.categoryId=catId; if(Array.isArray(t.splits)) t.splits.forEach(s=>s.categoryId=catId); n++; } });
   save(); closeSheet(); opsSel.clear(); opsSelMode=false; toast(`Изменено: ${n}`); render(); }
 // Полоса выбора периода (переехала из баннера). mode: 'ops' | 'analysis' | 'none'.
-// Для 'ops' и 'analysis' добавляет СВОЙ (независимый) переключатель «Всё время».
+// Для 'ops' и 'analysis' добавляет СВОЙ (независимый) переключатель «Месяц · Год · Всё время».
 function fmtDateShort(iso){ if(!iso) return ''; const [y,m,d]=iso.split('-'); return `${d}.${m}.${y.slice(2)}`; }
 function rangeLabel(){ if(opsFrom&&opsTo) return `${fmtDateShort(opsFrom)} – ${fmtDateShort(opsTo)}`; if(opsFrom) return `с ${fmtDateShort(opsFrom)}`; if(opsTo) return `по ${fmtDateShort(opsTo)}`; return ''; }
 function periodBar(mode){
@@ -1760,21 +1761,19 @@ function periodBar(mode){
   // При активном диапазоне дат (фильтр «с/по») помесячная навигация не имеет смысла — список берётся за весь диапазон.
   const rangeActive = mode==='ops' && !!(opsFrom||opsTo);
   const all = scope==='all' || rangeActive;
-  const toggleFn = mode==='ops'?'opsToggleScope()' : '';
-  const isYear = mode==='analysis' && scope==='year';
+  const setFn = mode==='ops'?'setOpsScope' : mode==='analysis'?'setAnalysisScope' : '';
+  const isYear = !rangeActive && scope==='year';
   const label = rangeActive ? rangeLabel() : (scope==='all' ? 'Всё время' : isYear ? `${anaYear()} год` : monthLabel(viewMonth));
-  // Анализ: три режима — «Месяц · Год · Всё время» (1.1.1); у Операций прежний одиночный переключатель «Всё время».
-  const anaSeg = mode==='analysis' ? `<div class="mini-seg ana-scope" role="group" aria-label="Период анализа">${[['month','Месяц'],['year','Год'],['all','Всё время']]
-    .map(([v,l])=>`<button class="${scope===v?'active':''}" aria-pressed="${scope===v}" onclick="setAnalysisScope('${v}')">${l}</button>`).join('')}</div>` : '';
-  return `<div class="period-bar${mode==='analysis'?' ana':''}">
+  const seg = (setFn && !rangeActive) ? `<div class="mini-seg ana-scope" role="group" aria-label="${mode==='ops'?'Период операций':'Период анализа'}">${[['month','Месяц'],['year','Год'],['all','Всё время']]
+    .map(([v,l])=>`<button class="${scope===v?'active':''}" aria-pressed="${scope===v}" onclick="${setFn}('${v}')">${l}</button>`).join('')}</div>` : '';
+  return `<div class="period-bar${seg?' ana':''}">
     <div class="per-nav">
       <button onclick="shiftPeriod(-1)" ${all?'disabled':''} aria-label="${isYear?'Предыдущий год':'Предыдущий месяц'}">${ic('chevl')}</button>
       <span>${label}</span>
       <button onclick="shiftPeriod(1)" ${all?'disabled':''} aria-label="${isYear?'Следующий год':'Следующий месяц'}">${ic('chevr')}</button>
     </div>
-    ${anaSeg}
-    ${rangeActive ? `<button class="per-all" onclick="opsClearRange()">${ic('x','xs')} Сбросить период</button>`
-      : (toggleFn?`<button class="per-all ${scope==='all'?'active':''}" aria-pressed="${scope==='all'}" onclick="${toggleFn}">${scope==='all'?ic('check','xs')+' Всё время':'Всё время'}</button>`:'')}
+    ${seg}
+    ${rangeActive ? `<button class="per-all" onclick="opsClearRange()">${ic('x','xs')} Сбросить период</button>` : ''}
   </div>`;
 }
 function renderOps() {
@@ -1863,10 +1862,8 @@ function renderOpsList(){
   const el=document.getElementById('opsList'); if(!el) return;
   const rangeActive = !!(opsFrom||opsTo);
   const filtering = opsQuery.trim()!=='' || opsType!=='all' || opsScope==='all' || !!opsAcc || !!opsCat || rangeActive || !!opsMin || !!opsMax;
-  // Диапазон дат охватывает месяцы — тогда берём все операции, а не только текущий месяц
-  const base = (opsScope==='all'||rangeActive) ? state.transactions.slice() : monthTx().slice();
-  const list=base.filter(t=>!t.hidden).filter(opFilterMatch).sort(byDateDesc);
-  if (!list.length){ el.innerHTML=`${opsSelMode?`<div class="sel-bar"><span>Ничего не выбрано</span><button class="btn small" onclick="opsToggleSelMode()">Готово</button></div>`:''}<div class="empty"><div class="big">${filtering?'🔍':'📝'}</div>${filtering?'Ничего не найдено':('Нет операций за '+monthLabel(viewMonth)+'.<br>Нажми «＋», чтобы добавить.')}</div>`; return; }
+  const list=opsVisibleList().sort(byDateDesc);
+  if (!list.length){ el.innerHTML=`${opsSelMode?`<div class="sel-bar"><span>Ничего не выбрано</span><button class="btn small" onclick="opsToggleSelMode()">Готово</button></div>`:''}<div class="empty"><div class="big">${filtering?'🔍':'📝'}</div>${filtering?'Ничего не найдено':('Нет операций за '+(opsScope==='year'?anaYear()+' год':monthLabel(viewMonth))+'.<br>Нажми «＋», чтобы добавить.')}</div>`; return; }
   const groups={}; for (const t of list) (groups[t.date] ||= []).push(t);
   const selBar = opsSelMode
     ? `<div class="sel-bar"><span><b>${opsSel.size}</b> выбрано</span>
@@ -4651,7 +4648,7 @@ document.addEventListener('keydown', e=>{
     if(save){ e.preventDefault(); save.click(); return; }
   }
   if ((e.key==='ArrowLeft'||e.key==='ArrowRight') && !sheetOpen && !cfOpen && !typing){
-    // Стрелки листают месяц только в помесячном режиме (в Анализе в режиме «Год» — годы); в «Всё время» навигация заблокирована
+    // Стрелки листают месяц только в помесячном режиме (в режиме «Год» — годы); в «Всё время» навигация заблокирована
     const scope = currentTab==='ops'?opsScope : currentTab==='analysis'?analysisScope : null;
     if (scope==='month'){ e.preventDefault(); shiftMonth(e.key==='ArrowLeft'?-1:1); }
     else if (scope==='year'){ e.preventDefault(); shiftYear(e.key==='ArrowLeft'?-1:1); }

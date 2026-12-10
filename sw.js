@@ -1,6 +1,6 @@
 // Service worker — офлайн-кэш приложения.
 // Данные пользователя хранятся в localStorage (не здесь), кэшируется только код приложения.
-const CACHE = 'konverty-1.1.1';
+const CACHE = 'konverty-1.1.2';
 const ASSETS = [
   './',
   './index.html',
